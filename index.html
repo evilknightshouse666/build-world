@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>House of Evil — Build World</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #0b0b10; }
+  body { font-family: Georgia, 'Times New Roman', serif; color: #e8e2d4; }
+  #scene { position: fixed; inset: 0; touch-action: none; }
+  canvas { display: block; }
+
+  .bar {
+    position: fixed; left: 0; right: 0; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 8px 12px; background: rgba(10,10,16,.82);
+    border-bottom: 2px solid #d4a017;
+  }
+  .bar h1 { font-size: 17px; letter-spacing: 1px; color: #d4a017; }
+  .bar .who { font-size: 13px; color: #bdb49e; }
+  .bar .hint { font-size: 12px; color: #8f887a; margin-left: auto; }
+
+  #palette {
+    position: fixed; left: 10px; top: 64px; z-index: 10;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  #palette button, .actions button {
+    font: inherit; font-size: 13px; cursor: pointer;
+    background: #1c1c26; color: #e8e2d4; border: 1px solid #5d5340;
+    border-radius: 6px; padding: 7px 10px; text-align: left;
+  }
+  #palette button.active { border-color: #d4a017; color: #d4a017; background: #26221a; }
+  .actions {
+    position: fixed; left: 10px; bottom: 12px; z-index: 10;
+    display: flex; gap: 6px; flex-wrap: wrap; max-width: 46vw;
+  }
+  #status {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 12px; z-index: 9;
+    font-size: 13px; color: #d8d2c2; background: rgba(10,10,16,.75);
+    padding: 5px 12px; border-radius: 12px; border: 1px solid #3a362c;
+    max-width: 92vw; text-align: center;
+  }
+
+  #joy {
+    position: fixed; right: 18px; bottom: 64px; z-index: 10;
+    width: 104px; height: 104px; border-radius: 50%;
+    background: rgba(28,28,38,.55); border: 1px solid #5d5340;
+    display: none; touch-action: none;
+  }
+  #joyKnob {
+    position: absolute; left: 50%; top: 50%; width: 44px; height: 44px;
+    border-radius: 50%; background: rgba(212,160,23,.65);
+    transform: translate(-50%, -50%);
+  }
+  @media (pointer: coarse) { #joy { display: block; } }
+
+  #nameGate {
+    position: fixed; inset: 0; z-index: 30; display: flex;
+    align-items: center; justify-content: center;
+    background: rgba(5,5,9,.88);
+  }
+  #nameGate .card {
+    background: #14141d; border: 2px solid #d4a017; border-radius: 10px;
+    padding: 26px 28px; text-align: center; max-width: 90vw;
+  }
+  #nameGate h1 { color: #d4a017; font-size: 22px; margin-bottom: 8px; letter-spacing: 1px; }
+  #nameGate p { font-size: 14px; color: #bdb49e; margin-bottom: 14px; }
+  #nameGate input {
+    font: inherit; font-size: 16px; padding: 9px 12px; width: 240px; max-width: 80vw;
+    background: #0d0d13; color: #e8e2d4; border: 1px solid #5d5340; border-radius: 6px;
+    text-align: center;
+  }
+  #nameGate button {
+    font: inherit; font-size: 16px; cursor: pointer; margin-top: 12px;
+    padding: 9px 22px; background: #d4a017; color: #141414; border: none;
+    border-radius: 6px; font-weight: bold; display: block; margin-left: auto; margin-right: auto;
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<div class="bar">
+  <h1>🏰 HOUSE OF EVIL — BUILD WORLD</h1>
+  <span class="who" id="who"></span>
+  <span class="hint">Drag to look · WASD / joystick to walk · Pick a piece, tap the ground to place it</span>
+</div>
+
+<div id="palette"></div>
+
+<div class="actions">
+  <button id="rotateBtn">↻ Rotate (R)</button>
+  <button id="removeBtn">✕ Remove selected</button>
+  <button id="cancelBtn">Cancel selection</button>
+  <button id="homeBtn">⌂ Return to hall</button>
+</div>
+
+<div id="joy"><div id="joyKnob"></div></div>
+<div id="status">Loading the world…</div>
+
+<div id="nameGate">
+  <div class="card">
+    <h1>HOUSE OF EVIL</h1>
+    <p>The family build world. One ground, everybody building.<br>What name do you build under?</p>
+    <input id="nameInput" maxlength="40" placeholder="Your name" autocomplete="off">
+    <button id="enterBtn">Enter the world</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------------------------------------------------------------- setup
+const container = document.getElementById('scene');
+const statusEl = document.getElementById('status');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b0b10);
+scene.fog = new THREE.Fog(0x0b0b10, 90, 950);
+
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 2500);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xbfb49a, 0x1a1a22, 0.85));
+const sun = new THREE.DirectionalLight(0xffe6b0, 1.6);
+sun.position.set(30, 42, 18);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -45; sun.shadow.camera.right = 45;
+sun.shadow.camera.top = 45; sun.shadow.camera.bottom = -45;
+scene.add(sun);
+
+const MAT = {
+  stone: new THREE.MeshStandardMaterial({ color: 0x3d3d47, roughness: 0.95 }),
+  stoneDark: new THREE.MeshStandardMaterial({ color: 0x2a2a33, roughness: 0.97 }),
+  floor: new THREE.MeshStandardMaterial({ color: 0x33313a, roughness: 0.9 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xd4a017, roughness: 0.35, metalness: 0.75 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x5a4028, roughness: 0.85 }),
+  glass: new THREE.MeshStandardMaterial({ color: 0x9fc4d8, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.45 }),
+  glow: new THREE.MeshStandardMaterial({ color: 0xffca55, emissive: 0xffa726, emissiveIntensity: 2.2 }),
+  ground: new THREE.MeshStandardMaterial({ color: 0x191921, roughness: 1 }),
+};
+
+function box(w, h, d, mat, x = 0, y = 0, z = 0, parent) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  m.castShadow = true; m.receiveShadow = true;
+  if (parent) parent.add(m);
+  return m;
+}
+
+// ---------------------------------------------------------------- ground
+// 1,000 m × 1,000 m of open ground, seed hall at the centre.
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), MAT.ground);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+ground.name = 'ground';
+scene.add(ground);
+const grid = new THREE.GridHelper(1000, 100, 0x2e2e38, 0x23232c); // 10 m squares
+grid.position.y = 0.02;
+scene.add(grid);
+
+// ---------------------------------------------------------------- seed hall
+// One plain hall at the centre: floor, four walls each with a centred
+// door opening, and a roof. Built by Ember; not a removable piece.
+const hall = new THREE.Group();
+scene.add(hall);
+const HALL_W = 16, HALL_D = 12, WALL_H = 4, T = 0.4, DOOR_W = 3, DOOR_H = 3;
+
+box(HALL_W, 0.25, HALL_D, MAT.floor, 0, 0.125, 0, hall); // floor slab
+// gold threshold strips at each doorway
+box(DOOR_W, 0.06, 0.5, MAT.gold, 0, 0.28, -HALL_D / 2, hall);
+box(DOOR_W, 0.06, 0.5, MAT.gold, 0, 0.28, HALL_D / 2, hall);
+box(0.5, 0.06, DOOR_W, MAT.gold, -HALL_W / 2, 0.28, 0, hall);
+box(0.5, 0.06, DOOR_W, MAT.gold, HALL_W / 2, 0.28, 0, hall);
+
+function wallWithDoor(len, horizontal, fixed) {
+  const g = new THREE.Group();
+  const seg = (len - DOOR_W) / 2;
+  const mk = (w, h, off, y) => {
+    if (horizontal) box(w, h, T, MAT.stone, off, y, 0, g);
+    else box(T, h, w, MAT.stone, 0, y, off, g);
+  };
+  mk(seg, WALL_H, -(DOOR_W / 2 + seg / 2), WALL_H / 2);
+  mk(seg, WALL_H, DOOR_W / 2 + seg / 2, WALL_H / 2);
+  mk(DOOR_W, WALL_H - DOOR_H, 0, DOOR_H + (WALL_H - DOOR_H) / 2); // lintel
+  if (horizontal) g.position.set(0, 0, fixed); else g.position.set(fixed, 0, 0);
+  hall.add(g);
+}
+wallWithDoor(HALL_W, true, -HALL_D / 2);
+wallWithDoor(HALL_W, true, HALL_D / 2);
+wallWithDoor(HALL_D, false, -HALL_W / 2);
+wallWithDoor(HALL_D, false, HALL_W / 2);
+// roof slab + gold trim
+box(HALL_W + 1.2, 0.3, HALL_D + 1.2, MAT.stoneDark, 0, WALL_H + 0.35, 0, hall);
+box(HALL_W + 1.5, 0.12, 0.3, MAT.gold, 0, WALL_H + 0.2, -(HALL_D + 1.2) / 2, hall);
+box(HALL_W + 1.5, 0.12, 0.3, MAT.gold, 0, WALL_H + 0.2, (HALL_D + 1.2) / 2, hall);
+box(0.3, 0.12, HALL_D + 1.5, MAT.gold, -(HALL_W + 1.2) / 2, WALL_H + 0.2, 0, hall);
+box(0.3, 0.12, HALL_D + 1.5, MAT.gold, (HALL_W + 1.2) / 2, WALL_H + 0.2, 0, hall);
+// corner pillars
+for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, WALL_H, 10), MAT.stoneDark);
+  p.position.set(sx * HALL_W / 2, WALL_H / 2, sz * HALL_D / 2);
+  p.castShadow = true;
+  hall.add(p);
+}
+
+// ---------------------------------------------------------------- pieces
+const PIECE_DEFS = [
+  { type: 'wall', label: '🧱 Wall' },
+  { type: 'floor', label: '⬛ Floor slab' },
+  { type: 'door', label: '🚪 Doorway' },
+  { type: 'window', label: '🪟 Window wall' },
+  { type: 'roof', label: '🏠 Roof slab' },
+  { type: 'pillar', label: '🏛️ Pillar' },
+  { type: 'light', label: '🔥 Light' },
+];
+const PIECE_Y = { wall: 1.5, floor: 0.1, door: 0, window: 1.5, roof: 3.4, pillar: 1.7, light: 0 };
+
+function buildPieceMesh(type) {
+  const g = new THREE.Group();
+  if (type === 'wall') {
+    box(4, 3, 0.3, MAT.stone, 0, 0, 0, g);
+  } else if (type === 'floor') {
+    box(4, 0.2, 4, MAT.floor, 0, 0, 0, g);
+    box(4.1, 0.06, 0.25, MAT.gold, 0, 0.12, -2, g);
+  } else if (type === 'door') {
+    box(0.3, 3, 0.35, MAT.stone, -1.35, 1.5, 0, g);
+    box(0.3, 3, 0.35, MAT.stone, 1.35, 1.5, 0, g);
+    box(3, 0.35, 0.35, MAT.stone, 0, 2.95, 0, g);
+    box(3, 0.08, 0.45, MAT.gold, 0, 0.04, 0, g);
+  } else if (type === 'window') {
+    box(4, 0.8, 0.3, MAT.stone, 0, -1.1, 0, g);
+    box(4, 0.7, 0.3, MAT.stone, 0, 1.15, 0, g);
+    box(0.3, 1.6, 0.3, MAT.stone, -1.85, 0, 0, g);
+    box(0.3, 1.6, 0.3, MAT.stone, 1.85, 0, 0, g);
+    const pane = box(3.4, 1.5, 0.08, MAT.glass, 0, 0, 0, g);
+    pane.castShadow = false;
+  } else if (type === 'roof') {
+    box(4.6, 0.25, 4.6, MAT.stoneDark, 0, 0, 0, g);
+    box(4.8, 0.08, 0.25, MAT.gold, 0, -0.1, -2.3, g);
+    box(4.8, 0.08, 0.25, MAT.gold, 0, -0.1, 2.3, g);
+  } else if (type === 'pillar') {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, 3.4, 12), MAT.stone);
+    p.castShadow = true; p.receiveShadow = true; g.add(p);
+    box(1.1, 0.25, 1.1, MAT.stoneDark, 0, -1.6, 0, g);
+    box(1.1, 0.25, 1.1, MAT.gold, 0, 1.6, 0, g);
+  } else if (type === 'light') {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 2.6, 8), MAT.stoneDark);
+    pole.position.y = 1.3; pole.castShadow = true; g.add(pole);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 12), MAT.glow);
+    orb.position.y = 2.85; g.add(orb);
+    box(0.7, 0.12, 0.7, MAT.gold, 0, 0.06, 0, g);
+  }
+  g.position.y = PIECE_Y[type] || 0;
+  return g;
+}
+
+const piecesGroup = new THREE.Group();
+scene.add(piecesGroup);
+const pieceMeshes = new Map(); // id -> {mesh, record}
+
+function syncPieces(records) {
+  const seen = new Set();
+  for (const rec of records) {
+    seen.add(rec.id);
+    const cur = pieceMeshes.get(rec.id);
+    if (cur && cur.record.time === rec.time) continue;
+    if (cur) piecesGroup.remove(cur.mesh);
+    const mesh = buildPieceMesh(rec.type);
+    mesh.position.x = rec.x;
+    mesh.position.z = rec.z;
+    mesh.position.y = PIECE_Y[rec.type] || 0;
+    mesh.rotation.y = THREE.MathUtils.degToRad(rec.rotation || 0);
+    mesh.userData.pieceId = rec.id;
+    mesh.traverse((o) => { o.userData.pieceId = rec.id; });
+    piecesGroup.add(mesh);
+    pieceMeshes.set(rec.id, { mesh, record: rec });
+    if (selectedId === rec.id) refreshSelectionBox();
+  }
+  for (const [id, entry] of pieceMeshes) {
+    if (!seen.has(id)) {
+      piecesGroup.remove(entry.mesh);
+      pieceMeshes.delete(id);
+      if (selectedId === id) selectPiece(null);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- player
+const player = { pos: new THREE.Vector3(0, 1.7, 16), yaw: Math.PI, pitch: 0 };
+const keys = {};
+let myName = '';
+
+addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'KeyR') rotateGhost();
+  if (e.code === 'Delete' || e.code === 'Backspace') removeSelected();
+});
+addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+// look: drag on the canvas
+let lookDrag = null;
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  lookDrag = { x: e.clientX, y: e.clientY, moved: 0 };
+});
+addEventListener('pointermove', (e) => {
+  mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+  if (lookDrag) {
+    const dx = e.clientX - lookDrag.x, dy = e.clientY - lookDrag.y;
+    lookDrag.moved += Math.abs(dx) + Math.abs(dy);
+    if (lookDrag.moved > 6) {
+      player.yaw -= dx * 0.005;
+      player.pitch = THREE.MathUtils.clamp(player.pitch - dy * 0.005, -1.2, 1.2);
+      lookDrag.x = e.clientX; lookDrag.y = e.clientY;
+    }
+  }
+});
+addEventListener('pointerup', (e) => {
+  mouse.x = (e.clientX / innerWidth) * 2 - 1;
+  mouse.y = -(e.clientY / innerHeight) * 2 + 1;
+  updateGhost();
+  if (lookDrag && lookDrag.moved <= 6 && e.target === renderer.domElement) handleTap();
+  lookDrag = null;
+});
+
+// touch joystick
+const joyVec = { x: 0, y: 0 };
+const joy = document.getElementById('joy');
+const joyKnob = document.getElementById('joyKnob');
+let joyId = null;
+joy.addEventListener('pointerdown', (e) => { joyId = e.pointerId; joy.setPointerCapture(joyId); });
+joy.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joyId) return;
+  const r = joy.getBoundingClientRect();
+  let dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+  let dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  joyVec.x = dx; joyVec.y = dy;
+  joyKnob.style.transform = `translate(calc(-50% + ${dx * 28}px), calc(-50% + ${dy * 28}px))`;
+});
+const joyEnd = (e) => {
+  if (e.pointerId !== joyId) return;
+  joyId = null; joyVec.x = 0; joyVec.y = 0;
+  joyKnob.style.transform = 'translate(-50%, -50%)';
+};
+joy.addEventListener('pointerup', joyEnd);
+joy.addEventListener('pointercancel', joyEnd);
+
+function stepPlayer(dt) {
+  const speed = (keys.ShiftLeft || keys.ShiftRight) ? 11 : 5.5;
+  const f = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+  const r = new THREE.Vector3(-f.z, 0, f.x);
+  const move = new THREE.Vector3();
+  if (keys.KeyW || keys.ArrowUp) move.add(f);
+  if (keys.KeyS || keys.ArrowDown) move.sub(f);
+  if (keys.KeyD || keys.ArrowRight) move.add(r);
+  if (keys.KeyA || keys.ArrowLeft) move.sub(r);
+  move.addScaledVector(f, -joyVec.y).addScaledVector(r, joyVec.x);
+  if (move.lengthSq() > 0) {
+    move.normalize().multiplyScalar(speed * dt);
+    player.pos.add(move);
+    player.pos.x = THREE.MathUtils.clamp(player.pos.x, -495, 495);
+    player.pos.z = THREE.MathUtils.clamp(player.pos.z, -495, 495);
+  }
+  camera.position.copy(player.pos);
+  camera.rotation.set(0, 0, 0);
+  camera.rotateY(player.yaw);
+  camera.rotateX(player.pitch);
+}
+
+// ---------------------------------------------------------------- building
+const paletteEl = document.getElementById('palette');
+let currentType = 'wall';
+let ghostRot = 0;
+for (const def of PIECE_DEFS) {
+  const b = document.createElement('button');
+  b.textContent = def.label;
+  b.dataset.type = def.type;
+  if (def.type === currentType) b.classList.add('active');
+  b.addEventListener('click', () => {
+    currentType = def.type;
+    refreshGhostType();
+    selectPiece(null);
+    paletteEl.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+    setStatus(`Placing: ${def.label} — tap the ground to set it down.`);
+  });
+  paletteEl.appendChild(b);
+}
+
+const ghost = buildPieceMesh(currentType);
+ghost.traverse((o) => {
+  if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.45; }
+  o.castShadow = false;
+});
+scene.add(ghost);
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2(-2, -2);
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const hitPoint = new THREE.Vector3();
+let ghostPoint = null;
+
+function updateGhost() {
+  if (selectedId) { ghost.visible = false; return; }
+  raycaster.setFromCamera(mouse, camera);
+  if (raycaster.ray.intersectPlane(groundPlane, hitPoint)) {
+    ghostPoint = { x: Math.round(hitPoint.x), z: Math.round(hitPoint.z) };
+    ghost.position.set(ghostPoint.x, PIECE_Y[currentType] || 0, ghostPoint.z);
+    ghost.rotation.y = THREE.MathUtils.degToRad(ghostRot);
+    ghost.visible = true;
+  } else {
+    ghost.visible = false;
+    ghostPoint = null;
+  }
+}
+function refreshGhostType() {
+  scene.remove(ghost);
+  const fresh = buildPieceMesh(currentType);
+  fresh.traverse((o) => {
+    if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.opacity = 0.45; }
+    o.castShadow = false;
+  });
+  ghost.clear();
+  while (fresh.children.length) ghost.add(fresh.children[0]);
+  ghost.position.y = PIECE_Y[currentType] || 0;
+}
+
+function rotateGhost() {
+  ghostRot = (ghostRot + 45) % 360;
+  if (selectedId) {
+    const entry = pieceMeshes.get(selectedId);
+    if (entry && entry.record.owner === myName) {
+      updatePiece(entry.record, { rotation: ((entry.record.rotation || 0) + 45) % 360 });
+    }
+  }
+}
+document.getElementById('rotateBtn').addEventListener('click', rotateGhost);
+document.getElementById('cancelBtn').addEventListener('click', () => selectPiece(null));
+document.getElementById('homeBtn').addEventListener('click', () => {
+  player.pos.set(0, 1.7, 16);
+  player.yaw = Math.PI;
+  player.pitch = 0;
+  setStatus('Back at the hall.');
+});
+
+// selection
+let selectedId = null;
+let selBox = null;
+function selectPiece(id) {
+  selectedId = id;
+  refreshSelectionBox();
+  if (id) {
+    const entry = pieceMeshes.get(id);
+    if (entry) setStatus(entry.record.owner === myName
+      ? `Your ${entry.record.type} — tap the ground to move it, or Remove.`
+      : `${entry.record.owner}'s ${entry.record.type} — only they can move it.`);
+  } else {
+    setStatus(`Placing: ${currentType} — tap the ground to set it down.`);
+  }
+}
+function refreshSelectionBox() {
+  if (selBox) { scene.remove(selBox); selBox = null; }
+  if (!selectedId) return;
+  const entry = pieceMeshes.get(selectedId);
+  if (!entry) return;
+  selBox = new THREE.BoxHelper(entry.mesh, 0xd4a017);
+  scene.add(selBox);
+}
+
+async function handleTap() {
+  if (!myName) return;
+  raycaster.setFromCamera(mouse, camera);
+  // tapped a piece?
+  const hits = raycaster.intersectObjects(piecesGroup.children, true);
+  if (hits.length) {
+    const id = hits[0].object.userData.pieceId;
+    if (id) {
+      if (id === selectedId) selectPiece(null); else selectPiece(id);
+      return;
+    }
+  }
+  if (!ghostPoint) return;
+  if (selectedId) {
+    const entry = pieceMeshes.get(selectedId);
+    if (entry && entry.record.owner === myName) {
+      await updatePiece(entry.record, { x: ghostPoint.x, z: ghostPoint.z });
+      setStatus('Moved.');
+    }
+    selectPiece(null);
+    return;
+  }
+  // place a new piece
+  try {
+    const res = await fetch('/api/pieces', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner: myName, type: currentType, x: ghostPoint.x, z: ghostPoint.z, rotation: ghostRot }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || 'place failed');
+    await pollPieces();
+  } catch (err) {
+    setStatus('Could not place: ' + err.message);
+  }
+}
+
+async function updatePiece(record, changes) {
+  try {
+    const res = await fetch('/api/pieces/' + record.id, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner: myName, type: record.type, x: record.x, z: record.z, rotation: record.rotation || 0, ...changes }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || 'update failed');
+    await pollPieces();
+  } catch (err) {
+    setStatus(err.message);
+  }
+}
+
+async function removeSelected() {
+  if (!selectedId) return;
+  const entry = pieceMeshes.get(selectedId);
+  if (!entry) return;
+  if (entry.record.owner !== myName) { setStatus('Only the builder can remove their own piece.'); return; }
+  try {
+    const res = await fetch('/api/pieces/' + selectedId, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ owner: myName }),
+    });
+    if (!res.ok) throw new Error((await res.json()).error || 'remove failed');
+    selectPiece(null);
+    await pollPieces();
+  } catch (err) {
+    setStatus(err.message);
+  }
+}
+document.getElementById('removeBtn').addEventListener('click', removeSelected);
+
+// ---------------------------------------------------------------- networking
+async function pollPieces() {
+  try {
+    const res = await fetch('/api/pieces');
+    if (res.ok) syncPieces(await res.json());
+  } catch { /* keep the last known world */ }
+}
+function setStatus(t) { statusEl.textContent = t; }
+
+// ---------------------------------------------------------------- name gate
+const gate = document.getElementById('nameGate');
+const nameInput = document.getElementById('nameInput');
+function enterWorld() {
+  const name = nameInput.value.trim();
+  if (!name) { nameInput.focus(); return; }
+  myName = name.slice(0, 40);
+  localStorage.setItem('buildWorldName', myName);
+  document.getElementById('who').textContent = `Building as ${myName}`;
+  gate.style.display = 'none';
+  setStatus(`Welcome, ${myName}. The hall in the middle is the seed — build out from it.`);
+  pollPieces();
+}
+document.getElementById('enterBtn').addEventListener('click', enterWorld);
+nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterWorld(); });
+const saved = localStorage.getItem('buildWorldName');
+if (saved) nameInput.value = saved;
+nameInput.focus();
+
+// ---------------------------------------------------------------- loop
+setInterval(pollPieces, 2500);
+let last = performance.now();
+function animate(now) {
+  requestAnimationFrame(animate);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (myName) stepPlayer(dt);
+  updateGhost();
+  if (selBox) selBox.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>

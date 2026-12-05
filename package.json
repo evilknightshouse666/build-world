@@ -1,0 +1,1 @@
+{"description":"House of Evil — shared build world: one server-kept 3D scene the whole family builds on together.","engines":{"node":">=18"},"main":"server.js","name":"house-of-evil-build-world","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
